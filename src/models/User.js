@@ -52,6 +52,10 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 20
     },
+    dailyCallTarget: {
+      type: Number,
+      default: 20
+    },
     isActive: {
       type: Boolean,
       default: true,

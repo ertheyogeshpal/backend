@@ -476,9 +476,6 @@ const createLead = async (req, res, next) => {
     const { name, mobile, phone, email, serviceRequired, status, assignedTo, notes, followUpDate } = req.body;
 
     const clientMobile = (mobile || phone || '').toString().trim();
-    if (!name || !name.toString().trim()) {
-      return next(new AppError('Client name is required.', 400));
-    }
     if (!clientMobile) {
       return next(new AppError('Client mobile number is required.', 400));
     }
@@ -506,11 +503,12 @@ const createLead = async (req, res, next) => {
 
     const lead = await Lead.create({
       tenantId: req.tenantId,
-      name: name.toString().trim(),
+      name: (name && name.toString().trim()) ? name.toString().trim() : `Client ${clientMobile}`,
       mobile: clientMobile,
       phone: clientMobile,
       email: (email || '').toString().trim(),
-      serviceRequired: serviceRequired.toString().trim(),
+      serviceRequired: (serviceRequired || 'General Inquiry').toString().trim(),
+      groupName: (req.body.groupName || '').toString().trim(),
       status: status || 'PENDING',
       assignedTo: assignedUser ? assignedUser._id : null,
       assignedAt: assignedUser ? new Date() : null,
@@ -832,23 +830,29 @@ const downloadSampleExcel = (req, res, next) => {
  */
 const bulkImportLeads = async (req, res, next) => {
   try {
-    const { leads } = req.body;
+    const { leads, assignedTo, groupName } = req.body;
 
     if (!Array.isArray(leads) || leads.length === 0) {
       return next(new AppError('Please provide an array of leads to import.', 400));
     }
 
+    let targetUser = null;
+    if (assignedTo && assignedTo !== 'unassign') {
+      targetUser = await User.findOne({ _id: assignedTo, tenantId: req.tenantId });
+    }
+
     // Plans have UNLIMITED leads - quota applies ONLY to team member seats
-    // Format and sanitize rows
+    // Format and sanitize rows (ONLY mobile/number is mandatory)
     const formattedLeads = [];
     for (const item of leads) {
-      const name = item.name || item['Client Name'] || item['Name'] || item['clientName'];
-      const mobile = item.mobile || item.phone || item['Mobile'] || item['Mobile Number'] || item['Phone'];
+      const mobile = item.mobile || item.phone || item['Mobile'] || item['Mobile Number'] || item['Phone'] || item['Number'];
+      const name = item.name || item['Client Name'] || item['Name'] || item['clientName'] || (mobile ? `Client ${String(mobile).trim()}` : '');
       const email = item.email || item['Email'] || item['Email Address'] || '';
       const serviceRequired = item.serviceRequired || item['Service Required'] || item['Service'] || 'General Inquiry';
       const notes = item.notes || item['Notes'] || item['Remark'] || item['remarks'] || '';
+      const rowGroup = item.groupName || item['Group'] || groupName || '';
 
-      if (name && mobile) {
+      if (mobile) {
         formattedLeads.push({
           tenantId: req.tenantId,
           name: String(name).trim(),
@@ -856,15 +860,17 @@ const bulkImportLeads = async (req, res, next) => {
           phone: String(mobile).trim(),
           email: String(email).trim().toLowerCase(),
           serviceRequired: String(serviceRequired).trim(),
+          groupName: String(rowGroup).trim(),
           status: 'PENDING',
-          assignedTo: null,
+          assignedTo: targetUser ? targetUser._id : null,
+          assignedAt: targetUser ? new Date() : null,
           notes: String(notes).trim(),
           activities: [
             {
               action: 'Excel Imported',
               performedBy: req.user._id,
               performedByName: req.user.name,
-              details: 'Imported via Excel spreadsheet upload',
+              details: `Imported via Excel spreadsheet upload${targetUser ? ` and assigned to ${targetUser.name}` : ''}`,
               timestamp: new Date()
             }
           ]
@@ -873,10 +879,23 @@ const bulkImportLeads = async (req, res, next) => {
     }
 
     if (formattedLeads.length === 0) {
-      return next(new AppError('No valid leads found. Each row must have at least Client Name and Mobile.', 400));
+      return next(new AppError('No valid leads found. Each row must have at least a Mobile Number.', 400));
     }
 
-    const inserted = await Lead.insertMany(formattedLeads);
+    // Insert in batches of 1000 to handle 10,000+ leads smoothly without BSON size/timeout issues
+    const BATCH_SIZE = 1000;
+    let totalInserted = 0;
+    for (let i = 0; i < formattedLeads.length; i += BATCH_SIZE) {
+      const batch = formattedLeads.slice(i, i + BATCH_SIZE);
+      const insertedBatch = await Lead.insertMany(batch, { ordered: false });
+      totalInserted += insertedBatch.length;
+    }
+
+    return sendSuccess(res, {
+      statusCode: 201,
+      message: `${totalInserted} leads imported successfully!`,
+      data: { importedCount: totalInserted }
+    });
 
     return sendSuccess(res, {
       statusCode: 201,
@@ -1643,6 +1662,101 @@ const verifyRazorpayPayment = async (req, res, next) => {
   }
 };
 
+/**
+ * Assign an entire Lead Group to an Employee
+ * @route POST /api/v1/admin/leads/assign-group
+ * @access Private (CRM_ADMIN)
+ */
+const assignGroupLeads = async (req, res, next) => {
+  try {
+    const { groupName, assignedTo } = req.body;
+    if (!groupName || !groupName.trim()) {
+      return next(new AppError('Group name is required.', 400));
+    }
+
+    let targetUser = null;
+    if (assignedTo && assignedTo !== 'unassign') {
+      targetUser = await User.findOne({ _id: assignedTo, tenantId: req.tenantId });
+      if (!targetUser) {
+        return next(new AppError('Assigned user not found.', 404));
+      }
+    }
+
+    const result = await Lead.updateMany(
+      { tenantId: req.tenantId, groupName: groupName.trim() },
+      {
+        $set: {
+          assignedTo: targetUser ? targetUser._id : null,
+          assignedAt: targetUser ? new Date() : null
+        }
+      }
+    );
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: `${result.modifiedCount} leads in group "${groupName}" ${targetUser ? `assigned to ${targetUser.name}` : 'unassigned'}.`,
+      data: { modifiedCount: result.modifiedCount }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Monthly / Date-Range Employee Performance Report
+ * @route GET /api/v1/admin/reports/employees
+ * @access Private (CRM_ADMIN)
+ */
+const getEmployeeMonthlyReport = async (req, res, next) => {
+  try {
+    const { startDate, endDate, month } = req.query;
+    let start, end;
+
+    if (startDate && endDate) {
+      start = new Date(startDate);
+      end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+    } else if (month) {
+      const [y, m] = month.split('-').map(Number);
+      start = new Date(y, m - 1, 1);
+      end = new Date(y, m, 0, 23, 59, 59, 999);
+    } else {
+      const now = new Date();
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    }
+
+    const employees = await User.find({ tenantId: req.tenantId, role: 'CRM_USER' }).select('name email designation target dailyCallTarget');
+    const leads = await Lead.find({
+      tenantId: req.tenantId,
+      createdAt: { $gte: start, $lte: end }
+    });
+
+    const report = employees.map((emp) => {
+      const empLeads = leads.filter((l) => l.assignedTo && l.assignedTo.toString() === emp._id.toString());
+      const wonLeads = empLeads.filter((l) => l.status === 'CLOSED_WON');
+      const followUpLeads = empLeads.filter((l) => l.status === 'FOLLOW_UP');
+      const totalRevenue = wonLeads.reduce((sum, l) => sum + (Number(l.revenueReceived) || 0), 0);
+
+      return {
+        employee: emp,
+        assignedCount: empLeads.length,
+        followUpCount: followUpLeads.length,
+        wonCount: wonLeads.length,
+        revenueReceived: totalRevenue
+      };
+    });
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Employee report retrieved successfully',
+      data: { report, startDate: start, endDate: end }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getAdminDashboard,
   getMySubscription,
@@ -1677,5 +1791,7 @@ module.exports = {
   deleteService,
   exportLeadsToExcel,
   createRazorpayOrder,
-  verifyRazorpayPayment
+  verifyRazorpayPayment,
+  assignGroupLeads,
+  getEmployeeMonthlyReport
 };

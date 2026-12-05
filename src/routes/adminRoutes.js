@@ -2,10 +2,10 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 
-// Configure multer for in-memory file uploads
+// Configure multer for in-memory file uploads (up to 25MB for 10,000+ leads Excel)
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+  limits: { fileSize: 25 * 1024 * 1024 } // 25MB limit
 });
 
 const {
@@ -42,7 +42,9 @@ const {
   deleteService,
   exportLeadsToExcel,
   createRazorpayOrder,
-  verifyRazorpayPayment
+  verifyRazorpayPayment,
+  assignGroupLeads,
+  getEmployeeMonthlyReport
 } = require('../controllers/crmAdminController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const tenantMiddleware = require('../middleware/tenantMiddleware');
@@ -78,6 +80,8 @@ router.get('/leads/sample-excel', downloadSampleExcel); // Download Sample Templ
 router.get('/leads/export-excel', exportLeadsToExcel); // Export Leads to Excel
 router.post('/leads', requireActiveSubscription, checkLeadLimit, createLead);
 router.post('/leads/assign', assignLeads); // Assign / Unassign leads
+router.post('/leads/assign-group', assignGroupLeads); // Group-wise assign
+router.get('/reports/employees', getEmployeeMonthlyReport); // Monthly/Range report
 router.post('/leads/import', requireActiveSubscription, checkLeadLimit, importSampleLeads);
 router.post('/leads/bulk-import', requireActiveSubscription, checkLeadLimit, bulkImportLeads); // JSON array bulk import
 router.post('/leads/upload-excel', upload.single('file'), requireActiveSubscription, checkLeadLimit, uploadExcelLeads); // Multipart Excel upload

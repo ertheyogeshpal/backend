@@ -55,11 +55,11 @@ const leadSchema = new mongoose.Schema(
       required: [true, 'Tenant ID is required'],
       index: true
     },
-    // 1. Client Name
+    // 1. Client Name (Optional - only mobile is mandatory)
     name: {
       type: String,
-      required: [true, 'Client name is required'],
-      trim: true
+      trim: true,
+      default: 'Client'
     },
     // 2. Client Mobile Number
     mobile: {
@@ -82,8 +82,19 @@ const leadSchema = new mongoose.Schema(
     // 4. Service Required
     serviceRequired: {
       type: String,
-      required: [true, 'Service required is required'],
+      default: 'General Inquiry',
       trim: true
+    },
+    groupName: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true
+    },
+    revenueReceived: {
+      type: Number,
+      default: 0,
+      min: 0
     },
     // CRM Pipeline Status: Can be standard or custom dynamic status configured by Admin
     status: {

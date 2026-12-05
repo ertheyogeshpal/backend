@@ -262,7 +262,9 @@ const updateLeadStatus = async (req, res, next) => {
     let actionDescription = [];
 
     // Automatically transition to FOLLOW_UP if currently PENDING and adding follow-up/scheduling
-    const targetStatus = status || (lead.status === 'PENDING' ? 'FOLLOW_UP' : lead.status);
+    const targetStatus = (lead.status === 'PENDING' && (!status || status === 'PENDING') && (followUpDate || finalMessage))
+      ? 'FOLLOW_UP'
+      : (status || lead.status);
 
     if (targetStatus && targetStatus !== previousStatus) {
       lead.status = targetStatus;

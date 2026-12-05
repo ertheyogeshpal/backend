@@ -51,9 +51,9 @@ if (process.env.NODE_ENV === 'development') {
 // });
 // app.use('/api', generalLimiter);
 
-// 5. Body Parsers with payload size caps
-app.use(express.json({ limit: '10kb' }));
-app.use(express.urlencoded({ extended: true, limit: '10kb' }));
+// 5. Body Parsers with payload size caps (25MB for bulk 10,000+ leads import)
+app.use(express.json({ limit: '25mb' }));
+app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
 // 6. Mount API Version 1 Router
 app.use('/api/v1', apiRouter);
