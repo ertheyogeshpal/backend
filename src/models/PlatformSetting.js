@@ -19,7 +19,7 @@ const platformSettingSchema = new mongoose.Schema(
     },
     supportEmail: {
       type: String,
-      default: 'support@omnicrm.in'
+      default: 'support@DigiCRM.in'
     },
     emergencyPhone: {
       type: String,
@@ -31,7 +31,7 @@ const platformSettingSchema = new mongoose.Schema(
     },
     supportAddress: {
       type: String,
-      default: 'OmniCRM HQ, Cyber City, Sector 62, Noida, NCR, India - 201309'
+      default: 'DigiCRM HQ, Cyber City, Sector 62, Noida, NCR, India - 201309'
     },
     supportNotice: {
       type: String,

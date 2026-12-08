@@ -15,7 +15,9 @@ const {
   getAllSupportTickets,
   updateSupportTicket,
   getDemoRequests,
-  updateDemoRequest
+  updateDemoRequest,
+  getPurchaseRequests,
+  updatePurchaseRequest
 } = require('../controllers/superAdminController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 
@@ -47,5 +49,9 @@ router.put('/support-tickets/:id', updateSupportTicket);
 // Demo Requests from Landing Page
 router.get('/demo-requests', getDemoRequests);
 router.put('/demo-requests/:id', updateDemoRequest);
+
+// Paid Website Purchases (SuperAdmin creates tenant manually)
+router.get('/purchases', getPurchaseRequests);
+router.put('/purchases/:id', updatePurchaseRequest);
 
 module.exports = router;

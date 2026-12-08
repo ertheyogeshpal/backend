@@ -603,6 +603,40 @@ const updateDemoRequest = async (req, res, next) => {
   }
 };
 
+const getPurchaseRequests = async (req, res, next) => {
+  try {
+    const PurchaseRequest = require('../models/PurchaseRequest');
+    const purchases = await PurchaseRequest.find().sort({ createdAt: -1 });
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Purchase requests retrieved successfully',
+      data: { purchases }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updatePurchaseRequest = async (req, res, next) => {
+  try {
+    const PurchaseRequest = require('../models/PurchaseRequest');
+    const { status } = req.body;
+    const purchase = await PurchaseRequest.findByIdAndUpdate(
+      req.params.id,
+      { status },
+      { new: true }
+    );
+    if (!purchase) return next(new AppError('Purchase request not found', 404));
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Purchase status updated',
+      data: { purchase }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getDashboardStats,
   getAllTenants,
@@ -618,5 +652,7 @@ module.exports = {
   getAllSupportTickets,
   updateSupportTicket,
   getDemoRequests,
-  updateDemoRequest
+  updateDemoRequest,
+  getPurchaseRequests,
+  updatePurchaseRequest
 };

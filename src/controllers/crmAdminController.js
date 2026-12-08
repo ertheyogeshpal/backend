@@ -167,7 +167,7 @@ const getMySubscription = async (req, res, next) => {
         supportContact: {
           whatsapp: platformSettings?.supportWhatsApp || '+91 98765 43210',
           phone: platformSettings?.supportPhone || '+91 98765 43210',
-          email: platformSettings?.supportEmail || 'support@omnicrm.in'
+          email: platformSettings?.supportEmail || 'support@DigiCRM.in'
         }
       }
     });
@@ -1333,10 +1333,10 @@ const getSupportInfo = async (req, res, next) => {
         support: {
           phone: settings.supportPhone || '+91 98765 43210',
           whatsapp: settings.supportWhatsApp || '+91 98765 43210',
-          email: settings.supportEmail || 'support@omnicrm.in',
+          email: settings.supportEmail || 'support@DigiCRM.in',
           emergencyPhone: settings.emergencyPhone || '+91 98111 22233',
           hours: settings.supportHours || 'Monday – Saturday: 9:30 AM – 7:00 PM IST',
-          address: settings.supportAddress || 'OmniCRM HQ, Cyber City, Sector 62, Noida, NCR, India - 201309',
+          address: settings.supportAddress || 'DigiCRM HQ, Cyber City, Sector 62, Noida, NCR, India - 201309',
           notice: settings.supportNotice || 'Our technical support team is active and ready to assist you.',
           faqs: settings.faqs || []
         }
@@ -1734,15 +1734,19 @@ const getEmployeeMonthlyReport = async (req, res, next) => {
 
     const report = employees.map((emp) => {
       const empLeads = leads.filter((l) => l.assignedTo && l.assignedTo.toString() === emp._id.toString());
-      const wonLeads = empLeads.filter((l) => l.status === 'CLOSED_WON');
+      const pendingLeads = empLeads.filter((l) => l.status === 'PENDING');
       const followUpLeads = empLeads.filter((l) => l.status === 'FOLLOW_UP');
+      const wonLeads = empLeads.filter((l) => l.status === 'CLOSED_WON');
+      const lostLeads = empLeads.filter((l) => l.status === 'CLOSED_LOST');
       const totalRevenue = wonLeads.reduce((sum, l) => sum + (Number(l.revenueReceived) || 0), 0);
 
       return {
         employee: emp,
         assignedCount: empLeads.length,
+        pendingCount: pendingLeads.length,
         followUpCount: followUpLeads.length,
         wonCount: wonLeads.length,
+        lostCount: lostLeads.length,
         revenueReceived: totalRevenue
       };
     });

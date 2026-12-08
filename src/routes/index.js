@@ -117,8 +117,7 @@ router.post('/public/purchase/verify-payment', async (req, res, next) => {
   try {
     const crypto = require('crypto');
     const SubscriptionPlan = require('../models/SubscriptionPlan');
-    const { Tenant } = require('../models/Tenant');
-    const { User } = require('../models/User');
+    const PurchaseRequest = require('../models/PurchaseRequest');
 
     const {
       razorpay_order_id,
@@ -128,8 +127,7 @@ router.post('/public/purchase/verify-payment', async (req, res, next) => {
       name,
       email,
       phone,
-      companyName,
-      password
+      companyName
     } = req.body;
 
     const generatedSignature = crypto
@@ -146,47 +144,24 @@ router.post('/public/purchase/verify-payment', async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Plan not found.' });
     }
 
-    const startDate = new Date();
-    const durationDays = plan.billingCycle === 'YEARLY' ? 365 : (plan.durationDays || 30);
-    const endDate = new Date(startDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
-
-    const tenant = await Tenant.create({
-      companyName: String(companyName).trim(),
-      email: String(email).trim().toLowerCase(),
-      phone: String(phone).trim(),
-      isActive: true,
-      subscription: {
-        plan: plan._id,
-        planName: plan.name,
-        planCode: plan.code,
-        status: 'ACTIVE',
-        startDate,
-        endDate,
-        durationDays,
-        maxUsers: plan.maxUsers || 5,
-        maxLeads: plan.maxLeads || 0
-      }
-    });
-
-    const adminUser = await User.create({
+    const purchase = await PurchaseRequest.create({
       name: String(name).trim(),
-      email: String(email).trim().toLowerCase(),
+      companyName: String(companyName).trim(),
       phone: String(phone).trim(),
-      password: password || '123456',
-      role: 'CRM_ADMIN',
-      tenantId: tenant._id,
-      designation: 'Owner / CRM Administrator',
-      isActive: true
+      email: String(email).trim().toLowerCase(),
+      plan: plan._id,
+      planName: plan.name,
+      planCode: plan.code,
+      amount: Number(plan.price) || 0,
+      razorpayOrderId: razorpay_order_id,
+      razorpayPaymentId: razorpay_payment_id,
+      status: 'PAID_PENDING_SETUP'
     });
 
     return res.status(201).json({
       success: true,
-      message: `Payment successful! Your ${plan.name} plan is active.`,
-      data: {
-        email: adminUser.email,
-        companyName: tenant.companyName,
-        planName: plan.name
-      }
+      message: `Payment successful! Payment ID: ${razorpay_payment_id}. Our team will activate your CRM account and share your login details shortly.`,
+      data: { purchase }
     });
   } catch (err) {
     next(err);
