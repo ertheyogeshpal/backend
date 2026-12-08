@@ -17,7 +17,8 @@ const {
   getDemoRequests,
   updateDemoRequest,
   getPurchaseRequests,
-  updatePurchaseRequest
+  updatePurchaseRequest,
+  getPlatformAnalytics
 } = require('../controllers/superAdminController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 
@@ -25,8 +26,9 @@ const { protect, authorize } = require('../middleware/authMiddleware');
 router.use(protect);
 router.use(authorize('SUPER_ADMIN'));
 
-// Platform Dashboard
+// Platform Dashboard & Analytics
 router.get('/dashboard', getDashboardStats);
+router.get('/analytics', getPlatformAnalytics);
 
 // Tenant Management ("User Create & Manage" for Tenants & Admins)
 router.get('/tenants', getAllTenants);

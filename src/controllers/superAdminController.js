@@ -637,6 +637,64 @@ const updatePurchaseRequest = async (req, res, next) => {
   }
 };
 
+const getPlatformAnalytics = async (req, res, next) => {
+  try {
+    const PurchaseRequest = require('../models/PurchaseRequest');
+    const { startDate, endDate } = req.query;
+
+    const end = endDate ? new Date(endDate) : new Date();
+    end.setHours(23, 59, 59, 999);
+    const start = startDate ? new Date(startDate) : new Date(end.getTime() - 29 * 24 * 60 * 60 * 1000);
+    start.setHours(0, 0, 0, 0);
+
+    // 1. Day-wise Sales (from PurchaseRequest + Tenants created/subscribed in range)
+    const purchases = await PurchaseRequest.find({
+      createdAt: { $gte: start, $lte: end }
+    }).sort({ createdAt: 1 });
+
+    const salesMap = {};
+    for (const p of purchases) {
+      const key = new Date(p.createdAt).toISOString().slice(0, 10);
+      if (!salesMap[key]) salesMap[key] = { date: key, count: 0, revenue: 0 };
+      salesMap[key].count += 1;
+      salesMap[key].revenue += Number(p.amount) || 0;
+    }
+    const dayWiseSales = Object.values(salesMap).sort((a, b) => a.date.localeCompare(b.date));
+
+    // 2. Non-Renewal at least a week (expired >= 7 days ago)
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const nonRenewedTenants = await Tenant.find({
+      'subscription.endDate': { $lt: sevenDaysAgo }
+    })
+      .select('companyName ownerName phone email subscription createdAt')
+      .sort({ 'subscription.endDate': -1 });
+
+    const nonRenewalBuckets = {
+      '7-15 Days': 0,
+      '15-30 Days': 0,
+      '30+ Days': 0
+    };
+    for (const t of nonRenewedTenants) {
+      const daysExpired = Math.floor((Date.now() - new Date(t.subscription.endDate).getTime()) / (24 * 60 * 60 * 1000));
+      if (daysExpired <= 15) nonRenewalBuckets['7-15 Days'] += 1;
+      else if (daysExpired <= 30) nonRenewalBuckets['15-30 Days'] += 1;
+      else nonRenewalBuckets['30+ Days'] += 1;
+    }
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Platform analytics retrieved successfully',
+      data: {
+        dayWiseSales,
+        nonRenewedTenants,
+        nonRenewalBuckets
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getDashboardStats,
   getAllTenants,
@@ -654,5 +712,6 @@ module.exports = {
   getDemoRequests,
   updateDemoRequest,
   getPurchaseRequests,
-  updatePurchaseRequest
+  updatePurchaseRequest,
+  getPlatformAnalytics
 };

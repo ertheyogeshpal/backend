@@ -31,6 +31,52 @@ router.post('/public/demo-request', async (req, res, next) => {
       companyName: String(companyName || '').trim(),
       notes: String(notes || '').trim()
     });
+
+    // Send designed HTML notification email to digicoderstech@gmail.com
+    try {
+      const nodemailer = require('nodemailer');
+      const transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: {
+          user: process.env.SMTP_EMAIL || 'palyogesh508@gmail.com',
+          pass: process.env.SMTP_PASS || 'dsaa ghgp wvyc yfga'
+        }
+      });
+
+      const uniqueId = `DIGI-${demo._id.toString().slice(-6).toUpperCase()}`;
+      const cleanDigits = String(demo.phone).replace(/\D/g, '');
+      const waPhone = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
+      const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(`Hello ${demo.name}, thank you for booking a DigiCRM Free Demo (Ref: ${uniqueId})!`)}`;
+
+      await transporter.sendMail({
+        from: `"DigiCRM Demo Alert" <${process.env.SMTP_EMAIL || 'palyogesh508@gmail.com'}>`,
+        to: process.env.DEMO_NOTIFY_EMAIL || 'digicoderstech@gmail.com',
+        subject: `New DigiCRM Demo Request [${uniqueId}] - ${demo.name}`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+            <div style="background: linear-gradient(135deg, #2563eb, #4f46e5); padding: 20px 24px; color: #ffffff;">
+              <h2 style="margin: 0; font-size: 20px;">New Free Demo Request</h2>
+              <p style="margin: 4px 0 0; font-size: 13px; color: #dbeafe;">Ref ID: <strong>${uniqueId}</strong></p>
+            </div>
+            <div style="padding: 24px; background: #ffffff; color: #0f172a;">
+              <table style="width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 20px;">
+                <tr><td style="padding: 8px 0; color: #64748b;">Unique ID:</td><td style="padding: 8px 0; font-weight: bold;">${uniqueId}</td></tr>
+                <tr><td style="padding: 8px 0; color: #64748b;">Name:</td><td style="padding: 8px 0; font-weight: bold;">${demo.name}</td></tr>
+                <tr><td style="padding: 8px 0; color: #64748b;">Mobile:</td><td style="padding: 8px 0; font-weight: bold;">${demo.phone}</td></tr>
+                <tr><td style="padding: 8px 0; color: #64748b;">Requested At:</td><td style="padding: 8px 0;">${new Date(demo.createdAt).toLocaleString('en-IN')}</td></tr>
+              </table>
+              <div style="display: flex; gap: 12px;">
+                <a href="tel:${demo.phone}" style="display: inline-block; padding: 10px 18px; background: #2563eb; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px;">Call Now</a>
+                <a href="${waUrl}" style="display: inline-block; padding: 10px 18px; background: #16a34a; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; margin-left: 8px;">WhatsApp</a>
+              </div>
+            </div>
+          </div>
+        `
+      });
+    } catch (mailErr) {
+      console.error('Demo notification email failed:', mailErr.message);
+    }
+
     return res.status(201).json({
       success: true,
       message: 'Demo request submitted! Our team will contact you shortly.',

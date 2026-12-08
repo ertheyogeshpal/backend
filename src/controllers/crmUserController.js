@@ -161,6 +161,10 @@ const getMyLeads = async (req, res, next) => {
       filter.status = { $in: pendingQuery };
     } else if (tab === 'FOLLOW_UP') {
       filter.status = { $in: followUpQuery };
+    } else if (tab === 'CLOSED_WON') {
+      filter.status = { $in: closedWonNames.length ? closedWonNames : ['CLOSED_WON'] };
+    } else if (tab === 'CLOSED_LOST') {
+      filter.status = { $in: closedLostNames.length ? closedLostNames : ['CLOSED_LOST'] };
     } else if (tab === 'CLOSED') {
       filter.status = { $in: closedQuery };
     }
