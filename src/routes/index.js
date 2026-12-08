@@ -218,8 +218,8 @@ router.post('/public/purchase/verify-payment', async (req, res, next) => {
 router.all('/public/seed-superadmin', async (req, res, next) => {
   try {
     const { User } = require('../models/User');
-    const email = (process.env.SUPERADMIN_EMAIL || 'superadmincrm@gmail.com').trim().toLowerCase();
-    const password = process.env.SUPERADMIN_PASSWORD || 'admin@123';
+    const email = (process.env.SUPERADMIN_EMAIL || 'theyogeshpal@gmail.com').trim().toLowerCase();
+    const password = process.env.SUPERADMIN_PASSWORD || 'theyogeshpal';
     const name = process.env.SUPERADMIN_NAME || 'Super Admin';
     const phone = process.env.SUPERADMIN_PHONE || '9999900000';
 
