@@ -225,9 +225,12 @@ router.all('/public/seed-superadmin', async (req, res, next) => {
 
     const existing = await User.findOne({ email, role: 'SUPER_ADMIN' });
     if (existing) {
+      existing.password = password;
+      existing.isActive = true;
+      await existing.save();
       return res.status(200).json({
         success: true,
-        message: 'SuperAdmin already exists',
+        message: 'SuperAdmin credentials updated successfully',
         data: { email: existing.email, role: existing.role }
       });
     }
