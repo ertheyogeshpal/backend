@@ -51,8 +51,15 @@ if (process.env.NODE_ENV === 'development') {
 // });
 // app.use('/api', generalLimiter);
 
-// 5. Body Parsers with payload size caps (25MB for bulk 10,000+ leads import)
-app.use(express.json({ limit: '25mb' }));
+// 5. Body Parsers with payload size caps (25MB for bulk 10,000+ leads import + rawBody for Razorpay webhooks)
+app.use(express.json({
+  limit: '25mb',
+  verify: (req, res, buf) => {
+    if (req.originalUrl && req.originalUrl.includes('/webhooks/razorpay')) {
+      req.rawBody = buf;
+    }
+  }
+}));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
 // 6. Mount API Version 1 Router

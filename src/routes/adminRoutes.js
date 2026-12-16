@@ -44,7 +44,10 @@ const {
   createRazorpayOrder,
   verifyRazorpayPayment,
   assignGroupLeads,
-  getEmployeeMonthlyReport
+  getEmployeeMonthlyReport,
+  setupAutoPay,
+  verifyAutoPay,
+  cancelAutoPay
 } = require('../controllers/crmAdminController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 const tenantMiddleware = require('../middleware/tenantMiddleware');
@@ -67,6 +70,9 @@ router.get('/subscription', getMySubscription);
 router.post('/subscription/upgrade-request', requestPlanUpgrade);
 router.post('/subscription/create-order', createRazorpayOrder);
 router.post('/subscription/verify-payment', verifyRazorpayPayment);
+router.post('/subscription/setup-autopay', setupAutoPay);
+router.post('/subscription/verify-autopay', verifyAutoPay);
+router.post('/subscription/cancel-autopay', cancelAutoPay);
 
 // "User Create" & Team Management (Assign / Unassign)
 router.get('/users', getTeamUsers);

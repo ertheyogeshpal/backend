@@ -1761,6 +1761,243 @@ const getEmployeeMonthlyReport = async (req, res, next) => {
   }
 };
 
+/**
+ * Setup Recurring UPI AutoPay Mandate (Razorpay Plans + Subscriptions API)
+ * @route POST /api/v1/admin/subscription/setup-autopay
+ * @access Private (CRM_ADMIN)
+ */
+const setupAutoPay = async (req, res, next) => {
+  try {
+    const tenant = await Tenant.findById(req.tenantId);
+    if (!tenant || !tenant.subscription?.plan) {
+      return next(new AppError('Active paid subscription is required to enable AutoPay.', 400));
+    }
+
+    const plan = await SubscriptionPlan.findById(tenant.subscription.plan);
+    if (!plan || Number(plan.price) <= 0 || ['FREE', 'FREE_TRIAL', 'TRIAL'].includes(plan.code)) {
+      return next(new AppError('AutoPay is only available on paid plans.', 400));
+    }
+
+    const now = new Date();
+    if (tenant.subscription.status === 'EXPIRED' || new Date(tenant.subscription.endDate) <= now) {
+      return next(new AppError('Your subscription has expired. Please renew first to enable AutoPay.', 400));
+    }
+
+    const Razorpay = require('razorpay');
+    const razorpay = new Razorpay({
+      key_id: process.env.RAZORPAY_KEY_ID,
+      key_secret: process.env.RAZORPAY_KEY_SECRET
+    });
+
+    const isYearly = plan.billingCycle === 'YEARLY' || (plan.durationDays || 30) >= 365;
+    const period = isYearly ? 'yearly' : 'monthly';
+    const cycleLabel = isYearly ? 'Yearly' : 'Monthly';
+
+    const rzpPlan = await razorpay.plans.create({
+      period,
+      interval: 1,
+      item: {
+        name: `${plan.name} (${cycleLabel})`,
+        amount: Math.round(Number(plan.price) * 100),
+        currency: 'INR',
+        description: `Auto-renewal for ${tenant.companyName}`
+      },
+      notes: { appPlanId: plan._id.toString(), tenantId: tenant._id.toString() }
+    });
+
+    const minStartUnix = Math.floor(Date.now() / 1000) + 180;
+    const expiryUnix = Math.floor(new Date(tenant.subscription.endDate).getTime() / 1000);
+    const secondsLeft = expiryUnix - Math.floor(Date.now() / 1000);
+    const leadSeconds = secondsLeft > 3 * 86400 ? 86400 : secondsLeft > 2 * 86400 ? 43200 : 0;
+    const startAt = Math.max(minStartUnix, expiryUnix - leadSeconds);
+
+    const rzpSub = await razorpay.subscriptions.create({
+      plan_id: rzpPlan.id,
+      total_count: isYearly ? 5 : 12,
+      quantity: 1,
+      customer_notify: 1,
+      start_at: startAt,
+      addons: [
+        {
+          item: {
+            name: 'UPI AutoPay Mandate Verification',
+            amount: 100, // Exact ₹1 upfront verification (replaces default ₹5 fee)
+            currency: 'INR'
+          }
+        }
+      ],
+      notes: {
+        type: 'AUTOPAY_RENEWAL',
+        tenantId: tenant._id.toString(),
+        planId: plan._id.toString(),
+        authAmount: '1',
+        amount: String(plan.price)
+      }
+    });
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'AutoPay subscription mandate initialized',
+      data: {
+        mode: 'SUBSCRIPTION',
+        subscriptionId: rzpSub.id,
+        displayAmount: plan.price,
+        cycleLabel,
+        keyId: process.env.RAZORPAY_KEY_ID
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Verify Razorpay AutoPay Subscription Signature
+ * @route POST /api/v1/admin/subscription/verify-autopay
+ * @access Private (CRM_ADMIN)
+ */
+const verifyAutoPay = async (req, res, next) => {
+  try {
+    const { razorpay_subscription_id, subscriptionId, razorpay_order_id, orderId, razorpay_payment_id, razorpay_signature } = req.body;
+    const effectiveSubId = razorpay_subscription_id || subscriptionId;
+    const effectiveOrderId = razorpay_order_id || orderId;
+    const cleanPayId = razorpay_payment_id;
+
+    if (!effectiveSubId || !cleanPayId || !razorpay_signature) {
+      return next(new AppError('Incomplete AutoPay verification payload.', 400));
+    }
+
+    const crypto = require('crypto');
+    const PaymentRecord = require('../models/PaymentRecord');
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+
+    const candidates = [
+      `${cleanPayId}|${effectiveSubId}`,
+      effectiveOrderId ? `${effectiveOrderId}|${cleanPayId}` : null,
+      `${effectiveSubId}|${cleanPayId}`
+    ].filter(Boolean);
+
+    let verifiedVia = '';
+    for (const payloadStr of candidates) {
+      const sig = crypto.createHmac('sha256', secret).update(payloadStr).digest('hex');
+      if (sig === razorpay_signature) {
+        verifiedVia = payloadStr.startsWith(effectiveOrderId || '__') ? 'ORDER_SIGNATURE' : 'SIGNATURE';
+        break;
+      }
+    }
+
+    // Razorpay REST API Fallback if HMAC didn't match (e.g. addon invoice order_id mismatch)
+    if (!verifiedVia) {
+      const Razorpay = require('razorpay');
+      const razorpay = new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID, key_secret: secret });
+      const rzpPayment = await razorpay.payments.fetch(cleanPayId);
+      if (rzpPayment && ['captured', 'authorized'].includes(rzpPayment.status)) {
+        verifiedVia = 'RAZORPAY_API';
+      }
+    }
+
+    const tenant = await Tenant.findById(req.tenantId);
+    const plan = tenant?.subscription?.plan ? await SubscriptionPlan.findById(tenant.subscription.plan) : null;
+
+    if (!verifiedVia) {
+      await PaymentRecord.create({
+        tenant: req.tenantId,
+        businessName: tenant?.companyName || '',
+        ownerName: tenant?.ownerName || '',
+        email: tenant?.email || '',
+        phone: tenant?.phone || '',
+        type: 'AUTOPAY_VERIFICATION',
+        status: 'FAILED',
+        amount: 1,
+        razorpayPaymentId: cleanPayId,
+        razorpaySubscriptionId: effectiveSubId,
+        verifiedVia: 'FAILED'
+      });
+      return next(new AppError('AutoPay mandate signature verification failed.', 400));
+    }
+
+    tenant.isAutoPayEnabled = true;
+    tenant.autoPayStatus = 'ACTIVE';
+    tenant.razorpaySubscriptionId = effectiveSubId;
+    tenant.autoPayAmount = plan ? Number(plan.price) : 0;
+    tenant.autoPayCycle = plan?.billingCycle === 'YEARLY' ? 'Yearly' : 'Monthly';
+    tenant.autoPayFailureReason = '';
+    await tenant.save();
+
+    await PaymentRecord.findOneAndUpdate(
+      { razorpayPaymentId: cleanPayId, type: 'AUTOPAY_VERIFICATION' },
+      {
+        tenant: tenant._id,
+        plan: plan?._id || null,
+        businessName: tenant.companyName || '',
+        ownerName: tenant.ownerName || '',
+        email: tenant.email || '',
+        phone: tenant.phone || '',
+        type: 'AUTOPAY_VERIFICATION',
+        status: 'SUCCESS',
+        amount: 1,
+        planName: plan?.name || '',
+        cycleLabel: tenant.autoPayCycle,
+        razorpayPaymentId: cleanPayId,
+        razorpayOrderId: effectiveOrderId || '',
+        razorpaySubscriptionId: effectiveSubId,
+        verifiedVia
+      },
+      { upsert: true, new: true }
+    );
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'UPI AutoPay Mandate activated successfully!',
+      data: {
+        isAutoPayEnabled: tenant.isAutoPayEnabled,
+        autoPayStatus: tenant.autoPayStatus,
+        razorpaySubscriptionId: tenant.razorpaySubscriptionId
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Cancel Razorpay AutoPay Mandate
+ * @route POST /api/v1/admin/subscription/cancel-autopay
+ * @access Private (CRM_ADMIN)
+ */
+const cancelAutoPay = async (req, res, next) => {
+  try {
+    const tenant = await Tenant.findById(req.tenantId);
+    if (!tenant) return next(new AppError('Organization not found', 404));
+
+    if (tenant.razorpaySubscriptionId) {
+      const Razorpay = require('razorpay');
+      const razorpay = new Razorpay({
+        key_id: process.env.RAZORPAY_KEY_ID,
+        key_secret: process.env.RAZORPAY_KEY_SECRET
+      });
+      try {
+        await razorpay.subscriptions.cancel(tenant.razorpaySubscriptionId);
+      } catch (err) {
+        console.error('Razorpay cancel warning:', err.message);
+      }
+    }
+
+    tenant.isAutoPayEnabled = false;
+    tenant.autoPayStatus = 'CANCELLED';
+    tenant.razorpaySubscriptionId = null;
+    await tenant.save();
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'AutoPay mandate cancelled successfully.',
+      data: { isAutoPayEnabled: false, autoPayStatus: 'CANCELLED' }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getAdminDashboard,
   getMySubscription,
@@ -1797,5 +2034,8 @@ module.exports = {
   createRazorpayOrder,
   verifyRazorpayPayment,
   assignGroupLeads,
-  getEmployeeMonthlyReport
+  getEmployeeMonthlyReport,
+  setupAutoPay,
+  verifyAutoPay,
+  cancelAutoPay
 };

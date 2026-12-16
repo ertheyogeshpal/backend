@@ -251,6 +251,74 @@ router.all('/public/seed-superadmin', async (req, res, next) => {
   }
 });
 
+// Razorpay Webhook Handler (Public - Verified via x-razorpay-signature)
+router.post('/webhooks/razorpay', async (req, res) => {
+  try {
+    const crypto = require('crypto');
+    const { Tenant } = require('../models/Tenant');
+    const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+    const signature = req.headers['x-razorpay-signature'];
+
+    if (webhookSecret) {
+      if (!signature) return res.status(401).json({ error: 'Missing webhook signature' });
+      const payloadData = req.rawBody ? req.rawBody : JSON.stringify(req.body);
+      const expected = crypto
+        .createHmac('sha256', webhookSecret)
+        .update(payloadData)
+        .digest('hex');
+      if (expected !== signature) {
+        return res.status(401).json({ error: 'Invalid webhook signature' });
+      }
+    }
+
+    const event = req.body?.event;
+    const subEntity = req.body?.payload?.subscription?.entity;
+    const payEntity = req.body?.payload?.payment?.entity;
+    const subId = subEntity?.id || payEntity?.subscription_id;
+
+    if (!subId) {
+      return res.status(200).json({ status: 'ignored' });
+    }
+
+    const tenant = await Tenant.findOne({ razorpaySubscriptionId: subId });
+    if (!tenant) {
+      return res.status(200).json({ status: 'tenant_not_found' });
+    }
+
+    if (['mandate.revoked', 'mandate.paused', 'subscription.cancelled', 'subscription.paused', 'subscription.halted'].includes(event)) {
+      tenant.isAutoPayEnabled = false;
+      tenant.autoPayStatus = 'CANCELLED';
+      tenant.razorpaySubscriptionId = null;
+      await tenant.save();
+    } else if (event === 'payment.failed') {
+      tenant.autoPayStatus = 'PAYMENT_FAILED';
+      tenant.autoPayFailureReason = payEntity?.error_description || 'Auto-debit failed';
+      await tenant.save();
+    } else if (event === 'subscription.charged' || (event === 'payment.captured' && payEntity?.notes?.type === 'AUTOPAY_RENEWAL')) {
+      const paymentId = payEntity?.id;
+      if (paymentId && tenant.lastTransactionRef === paymentId) {
+        return res.status(200).json({ status: 'already_processed' });
+      }
+      if (tenant.autoPayStatus !== 'CANCELLED') {
+        const currentEnd = tenant.subscription?.endDate ? new Date(tenant.subscription.endDate) : new Date();
+        const baseDate = currentEnd > new Date() ? currentEnd : new Date();
+        const days = tenant.subscription?.durationDays || 30;
+        tenant.subscription.endDate = new Date(baseDate.getTime() + days * 24 * 60 * 60 * 1000);
+        tenant.subscription.status = 'ACTIVE';
+        tenant.autoPayStatus = 'ACTIVE';
+        tenant.autoPayFailureReason = '';
+        if (paymentId) tenant.lastTransactionRef = paymentId;
+        await tenant.save();
+      }
+    }
+
+    return res.status(200).json({ status: 'ok' });
+  } catch (err) {
+    console.error('Razorpay webhook error:', err.message);
+    return res.status(500).json({ error: 'Webhook processing failed' });
+  }
+});
+
 // Mounted API Routes
 router.use('/auth', authRoutes);
 router.use('/super-admin', superAdminRoutes);

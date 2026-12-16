@@ -97,6 +97,36 @@ const tenantSchema = new mongoose.Schema(
         price: { type: Number, default: 0 }
       }
     ],
+    // UPI AutoPay / Recurring Subscription Mandate
+    isAutoPayEnabled: {
+      type: Boolean,
+      default: false
+    },
+    autoPayStatus: {
+      type: String,
+      enum: ['NONE', 'ACTIVE', 'CANCELLED', 'PAYMENT_FAILED'],
+      default: 'NONE'
+    },
+    razorpaySubscriptionId: {
+      type: String,
+      default: null
+    },
+    autoPayAmount: {
+      type: Number,
+      default: 0
+    },
+    autoPayCycle: {
+      type: String,
+      default: ''
+    },
+    autoPayFailureReason: {
+      type: String,
+      default: ''
+    },
+    lastTransactionRef: {
+      type: String,
+      default: null
+    },
     isActive: {
       type: Boolean,
       default: true,
