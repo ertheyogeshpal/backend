@@ -1789,9 +1789,10 @@ const setupAutoPay = async (req, res, next) => {
       key_secret: process.env.RAZORPAY_KEY_SECRET
     });
 
+    const isHourly = plan.billingCycle === 'HOURLY';
     const isYearly = plan.billingCycle === 'YEARLY' || (plan.durationDays || 30) >= 365;
-    const period = isYearly ? 'yearly' : 'monthly';
-    const cycleLabel = isYearly ? 'Yearly' : 'Monthly';
+    const period = isHourly ? 'weekly' : isYearly ? 'yearly' : 'monthly';
+    const cycleLabel = isHourly ? '1 Hour (Test)' : isYearly ? 'Yearly' : 'Monthly';
 
     const rzpPlan = await razorpay.plans.create({
       period,
@@ -1813,7 +1814,7 @@ const setupAutoPay = async (req, res, next) => {
 
     const rzpSub = await razorpay.subscriptions.create({
       plan_id: rzpPlan.id,
-      total_count: isYearly ? 5 : 12,
+      total_count: isHourly ? 2 : isYearly ? 5 : 12,
       quantity: 1,
       customer_notify: 1,
       start_at: startAt,
@@ -1920,7 +1921,7 @@ const verifyAutoPay = async (req, res, next) => {
     tenant.autoPayStatus = 'ACTIVE';
     tenant.razorpaySubscriptionId = effectiveSubId;
     tenant.autoPayAmount = plan ? Number(plan.price) : 0;
-    tenant.autoPayCycle = plan?.billingCycle === 'YEARLY' ? 'Yearly' : 'Monthly';
+    tenant.autoPayCycle = plan?.billingCycle === 'HOURLY' ? '1 Hour (Test)' : plan?.billingCycle === 'YEARLY' ? 'Yearly' : 'Monthly';
     tenant.autoPayFailureReason = '';
     await tenant.save();
 

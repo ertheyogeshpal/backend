@@ -32,7 +32,7 @@ const subscriptionPlanSchema = new mongoose.Schema(
     },
     billingCycle: {
       type: String,
-      enum: ['MONTHLY', 'YEARLY', 'CUSTOM'],
+      enum: ['MONTHLY', 'YEARLY', 'HOURLY', 'CUSTOM'],
       default: 'MONTHLY'
     },
     durationDays: {
